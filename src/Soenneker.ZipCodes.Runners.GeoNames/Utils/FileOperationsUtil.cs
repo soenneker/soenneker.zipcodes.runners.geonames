@@ -49,6 +49,8 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         var lineNumber = 0;
         var written = 0;
         var skipped = 0;
+        var columns = new Range[12];
+        char[] output = new char[128];
 
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
@@ -58,32 +60,36 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            string[] columns = line.Split('\t');
-
-            if (columns.Length < 11)
+            ReadOnlySpan<char> row = line;
+            if (row.Split(columns, '\t') < 11)
                 throw new InvalidDataException($"Unexpected GeoNames format at line {lineNumber}. Expected at least 11 tab-delimited columns.");
 
-            string zipCode = columns[1];
-            string city = columns[2];
-            string state = columns[4];
-            string latitude = columns[9];
-            string longitude = columns[10];
+            ReadOnlySpan<char> zipCode = row[columns[1]];
+            ReadOnlySpan<char> city = row[columns[2]];
+            ReadOnlySpan<char> state = row[columns[4]];
+            ReadOnlySpan<char> latitude = row[columns[9]];
+            ReadOnlySpan<char> longitude = row[columns[10]];
 
-            if (string.IsNullOrWhiteSpace(state) && TryGetMilitaryState(zipCode, city, out string militaryCity, out string militaryState))
+            if (state.IsWhiteSpace() && TryGetMilitaryState(zipCode.ToString(), city.ToString(), out string militaryCity, out string militaryState))
             {
                 city = militaryCity;
                 state = militaryState;
             }
 
-            if (string.IsNullOrWhiteSpace(zipCode) || string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(state) ||
-                string.IsNullOrWhiteSpace(latitude) || string.IsNullOrWhiteSpace(longitude))
+            if (zipCode.IsWhiteSpace() || city.IsWhiteSpace() || state.IsWhiteSpace() || latitude.IsWhiteSpace() || longitude.IsWhiteSpace())
             {
                 _logger.LogWarning("Skipping GeoNames line {LineNumber} because it is missing required geometry output values", lineNumber);
                 skipped++;
                 continue;
             }
 
-            await writer.WriteLineAsync($"{zipCode}\t{city}\t{state}\t{latitude}\t{longitude}".AsMemory(), cancellationToken);
+            // Unused input columns leave space for inferred military state codes.
+            if (output.Length < line.Length)
+                output = new char[line.Length];
+            if (!output.AsSpan().TryWrite($"{zipCode}\t{city}\t{state}\t{latitude}\t{longitude}", out int charsWritten))
+                throw new InvalidDataException($"Unable to format GeoNames line {lineNumber}.");
+
+            await writer.WriteLineAsync(output.AsMemory(0, charsWritten), cancellationToken);
             written++;
         }
 

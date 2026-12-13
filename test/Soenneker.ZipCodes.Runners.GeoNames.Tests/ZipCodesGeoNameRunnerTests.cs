@@ -49,6 +49,6 @@ public sealed class ZipCodesGeoNameRunnerTests : HostedUnitTest
                                                    99553	Akutan	AK	54.143	-165.7854
                                                    09001	APO	AA	38.1105	15.6613
                                                    96365	APO	AP	26.3652	127.7586
-                                                   """);
+                                                   """.ReplaceLineEndings("\n"));
     }
 }
