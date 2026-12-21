@@ -84,9 +84,9 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
                 continue;
             }
 
-            // Unused input columns leave space for inferred military state codes.
-            if (output.Length < line.Length)
-                output = new char[line.Length];
+            int required = zipCode.Length + city.Length + state.Length + latitude.Length + longitude.Length + 4;
+            if (output.Length < required)
+                output = new char[required];
             if (!output.AsSpan().TryWrite($"{zipCode}\t{city}\t{state}\t{latitude}\t{longitude}", out int charsWritten))
                 throw new InvalidDataException($"Unable to format GeoNames line {lineNumber}.");
 
