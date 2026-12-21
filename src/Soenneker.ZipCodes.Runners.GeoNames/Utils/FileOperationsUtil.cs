@@ -52,15 +52,16 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         var columns = new Range[12];
         char[] output = new char[128];
 
-        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+        using var rows = new GeoNamesRowReader(reader);
+        while (await rows.Read(cancellationToken) is { } line)
         {
             cancellationToken.ThrowIfCancellationRequested();
             lineNumber++;
 
-            if (string.IsNullOrWhiteSpace(line))
+            if (line.Span.IsWhiteSpace())
                 continue;
 
-            ReadOnlySpan<char> row = line;
+            ReadOnlySpan<char> row = line.Span;
             if (row.Split(columns, '\t') < 11)
                 throw new InvalidDataException($"Unexpected GeoNames format at line {lineNumber}. Expected at least 11 tab-delimited columns.");
 
@@ -70,7 +71,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
             ReadOnlySpan<char> latitude = row[columns[9]];
             ReadOnlySpan<char> longitude = row[columns[10]];
 
-            if (state.IsWhiteSpace() && TryGetMilitaryState(zipCode.ToString(), city.ToString(), out string militaryCity, out string militaryState))
+            if (state.IsWhiteSpace() && TryGetMilitaryState(zipCode, city, out string militaryCity, out string militaryState))
             {
                 city = militaryCity;
                 state = militaryState;
@@ -99,26 +100,31 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         return resultFilePath;
     }
 
-    private static bool TryGetMilitaryState(string zipCode, string city, out string militaryCity, out string militaryState)
+    private static bool TryGetMilitaryState(ReadOnlySpan<char> zipCode, ReadOnlySpan<char> city, out string militaryCity, out string militaryState)
     {
         militaryCity = null!;
         militaryState = null!;
-
-        string[] parts = city.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        if (parts.Length == 0)
-            return false;
-
-        if (parts[0] is not ("APO" or "FPO" or "DPO"))
-            return false;
-
-        militaryCity = parts[0];
-
-        if (parts.Length > 1 && parts[^1] is "AA" or "AE" or "AP")
+        foreach (Range range in city.Split(' '))
         {
-            militaryState = parts[^1];
-            return true;
+            ReadOnlySpan<char> part = city[range].Trim();
+            if (part.IsEmpty)
+                continue;
+
+            if (militaryCity == null)
+            {
+                if (part is not ("APO" or "FPO" or "DPO"))
+                    return false;
+                militaryCity = part is "APO" ? "APO" : part is "FPO" ? "FPO" : "DPO";
+                continue;
+            }
+
+            militaryState = part switch { "AA" => "AA", "AE" => "AE", "AP" => "AP", _ => null! };
         }
+
+        if (militaryCity == null)
+            return false;
+        if (militaryState != null)
+            return true;
 
         if (zipCode.StartsWith("09", StringComparison.Ordinal))
             militaryState = "AE";

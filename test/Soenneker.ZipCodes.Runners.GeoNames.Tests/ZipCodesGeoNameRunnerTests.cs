@@ -51,4 +51,32 @@ public sealed class ZipCodesGeoNameRunnerTests : HostedUnitTest
                                                    96365	APO	AP	26.3652	127.7586
                                                    """.ReplaceLineEndings("\n"));
     }
+
+    [Test]
+    public async ValueTask Handles_split_crlf_long_rows_and_unterminated_input(CancellationToken cancellationToken)
+    {
+        string zipPath = Path.GetTempFileName();
+        string? output = null;
+        try
+        {
+            await using (FileStream stream = File.Create(zipPath))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+            await using (var writer = new StreamWriter(archive.CreateEntry(Constants.SourceFileName).Open()))
+            {
+                await writer.WriteAsync(new string(' ', 8191) + "\r\n");
+                await writer.WriteAsync("US\t34001\t FPO   STA \t\t\t\t\t\t\t1\t2\r");
+                await writer.WriteAsync("US\t12345\tCity\t" + new string('x', 18000) + "\tNY\t\t\t\t\t3\t4");
+            }
+
+            output = await _fileOperationsUtil.BuildZipCodeGeometryFile(zipPath, cancellationToken);
+            string text = await File.ReadAllTextAsync(output, cancellationToken);
+            await Assert.That(text.ReplaceLineEndings("\n")).IsEqualTo("34001\tFPO\tAA\t1\t2\n12345\tCity\tNY\t3\t4\n");
+        }
+        finally
+        {
+            File.Delete(zipPath);
+            if (output != null)
+                File.Delete(output);
+        }
+    }
 }
