@@ -69,14 +69,14 @@ public sealed class ZipCodesGeoNameRunnerTests : HostedUnitTest
             }
 
             output = await _fileOperationsUtil.BuildZipCodeGeometryFile(zipPath, cancellationToken);
-            string text = await File.ReadAllTextAsync(output, cancellationToken);
+            string text = await _fileUtil.Read(output, cancellationToken: cancellationToken);
             await Assert.That(text.ReplaceLineEndings("\n")).IsEqualTo("34001\tFPO\tAA\t1\t2\n12345\tCity\tNY\t3\t4\n");
         }
         finally
         {
-            File.Delete(zipPath);
+            await _fileUtil.Delete(zipPath);
             if (output != null)
-                File.Delete(output);
+                await _fileUtil.Delete(output);
         }
     }
 }
